@@ -1,0 +1,17 @@
+{
+  // ファイル保存時に自動でコードをキレイに整形
+  "editor.formatOnSave": true,
+  
+  // HTMLファイルでのEmmet（爆速補完）を有効化
+  "emmet.includeLanguages": {
+    "html": "html"
+  },
+  
+  // Live Serverの設定（ファイルを保存したら即ブラウザ更新）
+  "liveServer.settings.donotShowInfoMsg": true,
+  "liveServer.settings.donotVerifyTags": true,
+
+  // 配色や見やすさの調整
+  "editor.tabSize": 2,
+  "editor.wordWrap": "on"
+}

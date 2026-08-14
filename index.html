@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  
+  <!-- ① アプリタイトル（量産時に書き換え） -->
+  <title>汎用PWA管理ダッシュボード</title>
+
+  <!-- ② PWA用読み込み設定 -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="apple-touch-icon" href="icon-192.png">
+
+  <!-- ③ UIライブラリ (Tailwind CSS + Lucide Icons) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen pb-12">
+
+  <!-- ヘッダー共通パーツ -->
+  <header class="bg-slate-900 text-white px-6 py-4 shadow-lg flex flex-wrap justify-between items-center gap-4">
+    <div class="flex items-center gap-3">
+      <i data-lucide="layout-dashboard" class="w-8 h-8 text-blue-400"></i>
+      <!-- アプリ名（量産時に書き換え） -->
+      <h1 class="text-xl font-bold tracking-wide">汎用PWA管理ダッシュボード</h1>
+    </div>
+    
+    <div class="flex flex-wrap items-center gap-3">
+      <!-- 操作者 -->
+      <div class="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
+        <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
+        <span class="text-xs font-semibold text-slate-300">操作者:</span>
+        <input type="text" id="operator-name" onchange="saveOperatorName()" placeholder="担当者名" class="bg-slate-900 text-white text-xs px-2 py-1 rounded border border-slate-600 focus:outline-none w-28">
+      </div>
+
+      <!-- データ連携ボタン（全アプリ共通機能） -->
+      <label class="flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition border border-slate-700">
+        <i data-lucide="upload" class="w-4 h-4"></i> データ読み込み
+        <input type="file" id="import-file" accept=".json" class="hidden" onchange="importData(event)">
+      </label>
+
+      <button onclick="exportJSON()" class="flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg text-xs font-semibold transition border border-slate-700">
+        <i data-lucide="save" class="w-4 h-4"></i> データ保存(JSON)
+      </button>
+
+      <button onclick="exportToCSV()" class="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-semibold transition shadow">
+        <i data-lucide="download" class="w-4 h-4"></i> CSV出力
+      </button>
+
+      <button onclick="openModalForAdd()" class="flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-xs font-semibold transition shadow">
+        <i data-lucide="plus-circle" class="w-4 h-4"></i> 新規データ追加
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto mt-6 px-4 space-y-6">
+
+    <!-- メインコンテンツカード -->
+    <section class="bg-white p-6 rounded-xl shadow-md border border-slate-200">
+      <h2 class="text-lg font-bold text-slate-700 mb-4 flex items-center gap-2">
+        <i data-lucide="list" class="text-blue-500"></i> 管理データ一覧
+      </h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="bg-slate-100 border-b border-slate-200 text-slate-600">
+              <th class="p-3">ID</th>
+              <th class="p-3">項目名</th>
+              <th class="p-3">ステータス</th>
+              <th class="p-3 text-center">操作</th>
+            </tr>
+          </thead>
+          <tbody id="table-body" class="divide-y divide-slate-100">
+            <!-- JSで動的生成 -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 変更ログ -->
+    <section class="bg-white p-6 rounded-xl shadow-md border border-slate-200">
+      <div class="flex justify-between items-center mb-4">
+        <h2 class="text-lg font-bold text-slate-700 flex items-center gap-2">
+          <i data-lucide="history" class="text-blue-500"></i> 更新履歴
+        </h2>
+        <button onclick="clearLogs()" class="text-xs text-rose-500 hover:text-rose-700 font-semibold px-2 py-1 rounded hover:bg-rose-50 transition flex items-center gap-1">
+          <i data-lucide="trash-2" class="w-3 h-3"></i> 履歴消去
+        </button>
+      </div>
+      <div class="max-h-48 overflow-y-auto space-y-2 pr-2" id="log-list"></div>
+    </section>
+
+  </main>
+
+  <script>
+    // ④ PWA Service Worker の自動登録スクリプト
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(err => console.log('SW登録失敗:', err));
+      });
+    }
+
+    // ⑤ アプリ共通ロジック
+    const APP_KEY = 'my_pwa_template_data'; // ★量産時にアプリ固有のキーに変更
+    const initialData = [
+      { id: 1, name: "サンプル項目 A", status: "正常" },
+      { id: 2, name: "サンプル項目 B", status: "注意" }
+    ];
+
+    let items = JSON.parse(localStorage.getItem(APP_KEY)) || initialData;
+    let logs = JSON.parse(localStorage.getItem(APP_KEY + '_logs')) || [];
+    let operatorName = localStorage.getItem('pwa_operator_name') || "担当者";
+
+    document.getElementById('operator-name').value = operatorName;
+
+    function saveOperatorName() {
+      operatorName = document.getElementById('operator-name').value.trim() || "担当者";
+      localStorage.setItem('pwa_operator_name', operatorName);
+    }
+
+    function saveData() {
+      localStorage.setItem(APP_KEY, JSON.stringify(items));
+      render();
+    }
+
+    function addLog(type, message) {
+      const now = new Date();
+      const timeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      logs.unshift({ id: Date.now(), time: timeStr, type: type, message: `${message} (担当: ${operatorName})` });
+      if (logs.length > 50) logs.pop();
+      localStorage.setItem(APP_KEY + '_logs', JSON.stringify(logs));
+    }
+
+    function render() {
+      const tbody = document.getElementById('table-body');
+      tbody.innerHTML = '';
+      items.forEach(item => {
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50 transition";
+        tr.innerHTML = `
+          <td class="p-3 font-mono text-slate-400">#${item.id}</td>
+          <td class="p-3 font-bold text-slate-800">${item.name}</td>
+          <td class="p-3"><span class="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-xs font-bold">${item.status}</span></td>
+          <td class="p-3 text-center">
+            <button class="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded font-semibold text-slate-600">編集</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      renderLogs();
+      lucide.createIcons();
+    }
+
+    function renderLogs() {
+      const logList = document.getElementById('log-list');
+      if (logs.length === 0) {
+        logList.innerHTML = '<p class="text-xs text-slate-400 py-2">履歴はありません。</p>';
+        return;
+      }
+      logList.innerHTML = '';
+      logs.forEach(log => {
+        const div = document.createElement('div');
+        div.className = "text-xs p-2 bg-slate-50 rounded border border-slate-100 flex items-center gap-2";
+        div.innerHTML = `<span class="text-slate-400 font-mono">${log.time}</span> <span class="font-medium text-slate-700">${log.message}</span>`;
+        logList.appendChild(div);
+      });
+    }
+
+    // JSON入出力 & CSV出力
+    function exportJSON() {
+      const data = { items, logs, exportedAt: new Date().toISOString() };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `PWAデータバックアップ_${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+    }
+
+    function importData(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const imported = JSON.parse(evt.target.result);
+          if (imported.items) {
+            items = imported.items;
+            logs = imported.logs || [];
+            saveData();
+            alert("データを読み込みました！");
+          }
+        } catch (err) { alert("解析に失敗しました"); }
+      };
+      reader.readAsText(file);
+    }
+
+    function exportToCSV() {
+      let csv = "\uFEFFID,項目名,ステータス\n";
+      items.forEach(i => csv += `"${i.id}","${i.name}","${i.status}"\n`);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      a.download = `データ一覧_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+    }
+
+    render();
+  </script>
+</body>
+</html>
